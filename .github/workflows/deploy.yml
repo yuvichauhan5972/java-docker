@@ -1,0 +1,51 @@
+name: Build and deploy three-tier app to EC2
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Copy project to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "backend,frontend,docker-compose.yml"
+          target: "/home/${{ secrets.EC2_USER }}/three-tier-app"
+          overwrite: true
+
+      - name: Build and start containers on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_ROOT_PASSWORD: ${{ secrets.DB_ROOT_PASSWORD }}
+          APP_DIR: /home/${{ secrets.EC2_USER }}/three-tier-app
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: DB_NAME,DB_USER,DB_PASSWORD,DB_ROOT_PASSWORD,APP_DIR
+          script: |
+            set -e
+            cd "$APP_DIR"
+            umask 077
+            cat > .env <<EOF
+            DB_NAME=$DB_NAME
+            DB_USER=$DB_USER
+            DB_PASSWORD=$DB_PASSWORD
+            DB_ROOT_PASSWORD=$DB_ROOT_PASSWORD
+            EOF
+            sudo docker compose up -d --build
+            sudo docker compose ps
